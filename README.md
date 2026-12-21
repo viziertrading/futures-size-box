@@ -43,5 +43,8 @@ You choose how many dollars you are ready to lose on one trade. You mark your st
 - If you see `CHECK $/pt`, check the contract value with your broker before trading.
 - It only calculates size. It does not place orders, connect to your account or give buy and sell signals. Not financial advice.
 
+## Questions or ideas
+Open an [issue](https://github.com/viziertrading/futures-size-box/issues) here on GitHub. Issues are public, so please do not post account numbers or other private details.
+
 ## License
 Free and open source under the [Mozilla Public License 2.0](LICENSE).
