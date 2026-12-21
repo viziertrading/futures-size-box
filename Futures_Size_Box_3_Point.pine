@@ -1,0 +1,109 @@
+// This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+//@version=6
+// Futures Size Box (3-Point)
+// v3 (21 Dec 2026): new example chart only, calculation unchanged.
+// Click ENTRY, STOP and TARGET on the chart once. The box shows how many contracts (micro and mini)
+// fit your fixed $ risk, the stop in ticks and the R the target pays. Drag any ring and it all updates.
+// Built-in $/point table: NQ/MNQ, ES/MES, YM/MYM, RTY/M2K, CL/MCL, GC/MGC, SI/SIL, HG/MHG, NG/QG, RB, HO.
+// Any other future uses the chart's own point value.
+indicator("Futures Size Box (3-Point)", shorttitle = "Size Box 3P", overlay = true, max_boxes_count = 10, max_labels_count = 10)
+
+riskUsd = input.float(500, "Risk $ per trade", minval = 1, step = 50, tooltip = "Your fixed dollar risk per trade. Contracts are always rounded DOWN, so the real risk is never above this.")
+tE = input.time(timestamp("2026-01-01 00:00"), "Entry", confirm = true, inline = "e")
+pE = input.price(0.0, "", confirm = true, inline = "e")
+tS = input.time(timestamp("2026-01-01 00:00"), "Stop", confirm = true, inline = "s")
+pS = input.price(0.0, "", confirm = true, inline = "s")
+tT = input.time(timestamp("2026-01-01 00:00"), "Target", confirm = true, inline = "t")
+pT = input.price(0.0, "", confirm = true, inline = "t")
+jumpBars = input.int(100, "Move box to current price after (bars, 0 = never)", minval = 0, tooltip = "When the saved entry is this many bars old (bar replay moved, new day), the box moves next to the current price with the same stop size and R.")
+boxBars = input.int(25, "Box width (bars)", minval = 5)
+fontSz = input.int(12, "Font size", minval = 6, maxval = 30)
+cTgt = input.color(color.new(#8fb8ad, 70), "Target box")
+cRisk = input.color(color.new(#a3a3a6, 70), "Risk box")
+cText = input.color(#111111, "Text")
+cRing = input.color(#000000, "Rings")
+atrV = ta.atr(14)
+
+// ---------- contract table: root -> mini name / $ per point, micro name / $ per point ----------
+f_spec(r) =>
+    string mini = r
+    float mPV = syminfo.pointvalue
+    string micro = ""
+    float uPV = 0.0
+    if r == "CL" or r == "MCL"
+        mini := "CL", mPV := 1000, micro := "MCL", uPV := 100
+    else if r == "NQ" or r == "MNQ"
+        mini := "NQ", mPV := 20, micro := "MNQ", uPV := 2
+    else if r == "ES" or r == "MES"
+        mini := "ES", mPV := 50, micro := "MES", uPV := 5
+    else if r == "YM" or r == "MYM"
+        mini := "YM", mPV := 5, micro := "MYM", uPV := 0.5
+    else if r == "RTY" or r == "M2K"
+        mini := "RTY", mPV := 50, micro := "M2K", uPV := 5
+    else if r == "GC" or r == "MGC"
+        mini := "GC", mPV := 100, micro := "MGC", uPV := 10
+    else if r == "SI" or r == "SIL"
+        mini := "SI", mPV := 5000, micro := "SIL", uPV := 1000
+    else if r == "HG" or r == "MHG"
+        mini := "HG", mPV := 25000, micro := "MHG", uPV := 2500
+    else if r == "NG" or r == "QG"
+        mini := "NG", mPV := 10000, micro := "QG", uPV := 2500
+    else if r == "RB" or r == "HO"
+        mini := r, mPV := 42000
+    [mini, mPV, micro, uPV]
+
+[miniN, miniPV, microN, microPV] = f_spec(syminfo.root)
+
+// floor that is safe against float noise (0.30 * 100 = 30.000000004 -> still the right count)
+f_qty(dist, pv) => pv > 0 ? math.floor(riskUsd / math.round(dist * pv, 6)) : 0
+
+var box bRisk = na
+var box bTgt = na
+var label lInfo = na
+var label rE = na
+var label rS = na
+var label rT = na
+
+// If the stop is clicked at the entry price, stop = 1 ATR(14). If the target is missing or on the wrong side, target = 2R.
+// If the saved points are old (replay moved, new day), the box moves next to the CURRENT price with the same
+// stop size, direction and R. To place new points: indicator "More" (...) menu -> Reset points -> 3 clicks.
+if barstate.islast
+    tf = timeframe.in_seconds() * 1000
+    e0 = pE > 0 ? pE : close
+    st0 = (pS <= 0 or pS == e0) ? e0 - math.max(math.round_to_mintick(atrV), syminfo.mintick) : pS
+    long0 = e0 > st0
+    d0 = math.abs(e0 - st0)
+    tg0 = (pT <= 0 or (long0 and pT <= e0) or (not long0 and pT >= e0)) ? (long0 ? e0 + 2 * d0 : e0 - 2 * d0) : pT
+    // clicks right of the last candle are in the future; only treat them as old when far beyond the box
+    stale = pE <= 0 or tE > time + (boxBars + 10) * tf or (jumpBars > 0 and time - tE > jumpBars * tf)
+    shift = stale ? close - e0 : 0.0
+    e = e0 + shift
+    st = st0 + shift
+    tg = tg0 + shift
+    longT = long0
+    dist = d0
+    rReach = math.abs(tg - e) / dist
+    useTime = not stale
+    xT0 = useTime ? tE : time + tf
+    xT1 = xT0 + boxBars * tf
+    ticks = math.round(dist / syminfo.mintick)
+    // micro AND mini count, e.g. "40 MES / 4 ES"
+    useMicro = microN != ""
+    qU = useMicro ? f_qty(dist, microPV) : 0
+    qM = f_qty(dist, miniPV)
+    nm = useMicro ? microN : miniN
+    one = math.round(dist * (useMicro ? microPV : miniPV), 2)
+    cnt = useMicro ? (qU > 0 ? str.tostring(qU) + " " + microN + (qM > 0 ? " / " + str.tostring(qM) + " " + miniN : "") : "") : (qM > 0 ? str.tostring(qM) + " " + miniN : "")
+    // safety: the table value must equal TradingView's own $ per point for this chart
+    ownPV = syminfo.root == microN ? microPV : miniPV
+    warn = math.abs(ownPV - syminfo.pointvalue) > 0.000001 ? " · CHECK $/pt" : ""
+    sizeTxt = (cnt != "" ? cnt + " · risk $" + str.tostring(riskUsd, "#") : "1 " + nm + " = $" + str.tostring(one, "#") + " > risk $" + str.tostring(riskUsd, "#")) + warn
+    info = sizeTxt + " · stop " + str.tostring(ticks) + " ticks · " + str.tostring(rReach, "#.#") + "R"
+    box.delete(bRisk), box.delete(bTgt), label.delete(lInfo), label.delete(rE), label.delete(rS), label.delete(rT)
+    bTgt := box.new(xT0, math.max(e, tg), xT1, math.min(e, tg), xloc = xloc.bar_time, border_color = color.new(cTgt, 100), bgcolor = cTgt)
+    bRisk := box.new(xT0, math.max(e, st), xT1, math.min(e, st), xloc = xloc.bar_time, border_color = color.new(cRisk, 100), bgcolor = cRisk)
+    lInfo := label.new(xT0, e, "   " + info, xloc = xloc.bar_time, style = longT ? label.style_label_upper_left : label.style_label_lower_left, color = color.new(#000000, 100), textcolor = cText, size = fontSz)
+    // rings sit exactly on the drag points (entry / stop / target)
+    rE := label.new(useTime ? tE : xT0, e, "○", xloc = xloc.bar_time, style = label.style_label_center, color = color.new(#000000, 100), textcolor = cRing, size = fontSz + 4)
+    rS := label.new(useTime and pS > 0 ? tS : xT0, st, "○", xloc = xloc.bar_time, style = label.style_label_center, color = color.new(#000000, 100), textcolor = cRing, size = fontSz + 4)
+    rT := label.new(useTime and pT > 0 ? tT : xT0, tg, "○", xloc = xloc.bar_time, style = label.style_label_center, color = color.new(#000000, 100), textcolor = cRing, size = fontSz + 4)
