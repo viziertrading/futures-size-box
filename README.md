@@ -44,7 +44,7 @@ You choose how many dollars you are ready to lose on one trade. You mark your st
 - It only calculates size. It does not place orders, connect to your account or give buy and sell signals. Not financial advice.
 
 ## Questions or ideas
-Open an [issue](https://github.com/viziertrading/futures-size-box/issues) here on GitHub. Issues are public, so please do not post account numbers or other private details.
+Send me a private message on TradingView: open [my profile](https://www.tradingview.com/u/yngawz/) and click **Message** (you need to be signed in to TradingView). Please never send passwords, login codes or account numbers.
 
 ## License
 Free and open source under the [Mozilla Public License 2.0](LICENSE).
